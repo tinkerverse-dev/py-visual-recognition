@@ -19,7 +19,15 @@ class SceneObject:
     bbox: Tuple[int, int, int, int]  # (x, y, w, h)
 
 
-def _draw_shape(canvas: np.ndarray, label: str, cx: int, cy: int, radius: int, color: Tuple[int, int, int], thickness: int = -1) -> None:
+def _draw_shape(
+    canvas: np.ndarray,
+    label: str,
+    cx: int,
+    cy: int,
+    radius: int,
+    color: Tuple[int, int, int],
+    thickness: int = -1,
+) -> None:
     if label == "circle":
         cv2.circle(canvas, (cx, cy), radius, color, thickness, lineType=cv2.LINE_AA)
     elif label == "square":
@@ -49,6 +57,10 @@ def generate_patch_dataset(
     seed: int = 42,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Generate labeled 64x64 grayscale-like BGR patches across 4 shape classes."""
+    if samples_per_class < 1:
+        raise ValueError(f"samples_per_class must be >= 1, got {samples_per_class}")
+    if patch_size < 16:
+        raise ValueError(f"patch_size must be >= 16, got {patch_size}")
     rng = np.random.default_rng(seed)
     images: List[np.ndarray] = []
     labels: List[int] = []
@@ -59,7 +71,7 @@ def generate_patch_dataset(
             img = np.full((patch_size, patch_size, 3), bg_val, dtype=np.uint8)
             jitter_x = int(rng.integers(-4, 5))
             jitter_y = int(rng.integers(-4, 5))
-            radius = int(rng.integers(14, 22))
+            radius = int(rng.integers(max(4, patch_size // 5), max(6, patch_size // 3)))
             fg = int(rng.integers(200, 250))
             _draw_shape(
                 img,
@@ -79,6 +91,8 @@ def generate_patch_dataset(
 
 def generate_scene(width: int = 480, height: int = 320, seed: int = 7) -> Tuple[np.ndarray, List[SceneObject]]:
     """Render a multi-object synthetic image with non-overlapping ground-truth shapes."""
+    if width < 64 or height < 64:
+        raise ValueError(f"Scene dimensions must be at least 64x64, got {width}x{height}")
     rng = np.random.default_rng(seed)
     scene = np.full((height, width, 3), 24, dtype=np.uint8)
     slots = [(95, 95), (240, 95), (385, 95), (160, 225), (320, 225)]

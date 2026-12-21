@@ -8,13 +8,54 @@ import cv2
 import numpy as np
 
 
+def to_grayscale_uint8(image: np.ndarray) -> np.ndarray:
+    """Validate and normalize a 2D/3D image array into a 2D uint8 grayscale array."""
+    if not isinstance(image, np.ndarray) or image.size == 0:
+        raise ValueError("Image must be a non-empty numpy ndarray")
+    if image.ndim == 2:
+        gray = image
+    elif image.ndim == 3:
+        channels = image.shape[2]
+        if channels == 1:
+            gray = image[:, :, 0]
+        elif channels == 3:
+            if image.dtype != np.uint8:
+                if not np.all(np.isfinite(image)):
+                    raise ValueError("Image contains non-finite values")
+                image = np.clip(image, 0, 255).astype(np.uint8)
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        elif channels == 4:
+            if image.dtype != np.uint8:
+                if not np.all(np.isfinite(image)):
+                    raise ValueError("Image contains non-finite values")
+                image = np.clip(image, 0, 255).astype(np.uint8)
+            gray = cv2.cvtColor(image, cv2.COLOR_BGRA2GRAY)
+        else:
+            raise ValueError(f"Unsupported channel count: {channels}")
+    else:
+        raise ValueError(f"Expected 2D or 3D image array, got ndim={image.ndim}")
+
+    if gray.shape[0] == 0 or gray.shape[1] == 0:
+        raise ValueError("Image height and width must be positive")
+    if gray.dtype != np.uint8:
+        if not np.all(np.isfinite(gray)):
+            raise ValueError("Image contains non-finite values")
+        gray = np.clip(gray, 0, 255).astype(np.uint8)
+    return gray
+
+
 def extract_hog(gray_patch: np.ndarray, cell_size: int = 8, bins: int = 9) -> np.ndarray:
     """Compute L2-normalized cell Histogram of Oriented Gradients over a resized 64x64 patch."""
-    resized = cv2.resize(gray_patch, (64, 64), interpolation=cv2.INTER_AREA).astype(np.float32)
+    if cell_size <= 0 or 64 % cell_size != 0:
+        raise ValueError(f"cell_size must be a positive divisor of 64, got {cell_size}")
+    if bins <= 0:
+        raise ValueError(f"bins must be positive, got {bins}")
+    gray = to_grayscale_uint8(gray_patch)
+    resized = cv2.resize(gray, (64, 64), interpolation=cv2.INTER_AREA).astype(np.float32)
     gx = cv2.Sobel(resized, cv2.CV_32F, 1, 0, ksize=1)
     gy = cv2.Sobel(resized, cv2.CV_32F, 0, 1, ksize=1)
     mag = np.hypot(gx, gy)
-    ang = (np.degrees(np.arctan2(gy, gx)) % 180.0)
+    ang = np.degrees(np.arctan2(gy, gx)) % 180.0
 
     bin_width = 180.0 / bins
     h, w = resized.shape
@@ -30,13 +71,18 @@ def extract_hog(gray_patch: np.ndarray, cell_size: int = 8, bins: int = 9) -> np
                 hist[r, c, b] = float(np.sum(m_cell[b_idx == b]))
 
     vec = hist.reshape(-1)
-    norm = float(np.linalg.norm(vec)) + 1e-6
-    return vec / norm
+    norm = float(np.linalg.norm(vec))
+    if norm < 1e-8:
+        return np.zeros_like(vec, dtype=np.float32)
+    return (vec / (norm + 1e-6)).astype(np.float32)
 
 
 def extract_shape_stats(gray_patch: np.ndarray) -> np.ndarray:
     """Extract geometric solidity, aspect ratio, circularity, and log Hu moments."""
-    resized = cv2.resize(gray_patch, (64, 64), interpolation=cv2.INTER_AREA)
+    gray = to_grayscale_uint8(gray_patch)
+    resized = cv2.resize(gray, (64, 64), interpolation=cv2.INTER_AREA)
+    if int(resized.max()) == int(resized.min()):
+        return np.zeros(11, dtype=np.float32)
     _, thresh = cv2.threshold(resized, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     contours, _ = cv2.findContours(thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
@@ -63,5 +109,5 @@ def extract_shape_stats(gray_patch: np.ndarray) -> np.ndarray:
 
 def extract_feature_vector(image: np.ndarray) -> np.ndarray:
     """Convert an RGB/BGR or grayscale image patch into a 1D feature vector."""
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+    gray = to_grayscale_uint8(image)
     return np.concatenate([extract_hog(gray), extract_shape_stats(gray)])

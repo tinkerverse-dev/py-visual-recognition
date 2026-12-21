@@ -1,4 +1,4 @@
-"""Region proposal detection via Otsu/adaptive thresholding, morphology, contours, and NMS."""
+"""Region proposal detection via Otsu thresholding, morphology, contours, and NMS."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ from typing import List, Tuple
 
 import cv2
 import numpy as np
+
+from .features import to_grayscale_uint8
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,8 @@ class BoundingBox:
 def compute_iou(a: Tuple[int, int, int, int], b: Tuple[int, int, int, int]) -> float:
     ax, ay, aw, ah = a
     bx, by, bw, bh = b
+    if aw <= 0 or ah <= 0 or bw <= 0 or bh <= 0:
+        return 0.0
     ix0 = max(ax, bx)
     iy0 = max(ay, by)
     ix1 = min(ax + aw, bx + bw)
@@ -36,11 +40,13 @@ def compute_iou(a: Tuple[int, int, int, int], b: Tuple[int, int, int, int]) -> f
 
 
 def non_max_suppression(boxes: List[BoundingBox], iou_threshold: float = 0.4) -> List[BoundingBox]:
+    if not (0.0 <= iou_threshold <= 1.0):
+        raise ValueError(f"iou_threshold must be in [0, 1], got {iou_threshold}")
     ordered = sorted(boxes, key=lambda b: b.score, reverse=True)
     kept: List[BoundingBox] = []
     for cand in ordered:
         c_tup = (cand.x, cand.y, cand.w, cand.h)
-        if all(compute_iou(c_tup, (k.x, k.y, k.w, k.h)) < iou_threshold for k in kept):
+        if all(compute_iou(c_tup, (k.x, k.y, k.w, k.h)) <= iou_threshold for k in kept):
             kept.append(cand)
     return kept
 
@@ -49,10 +55,20 @@ def detect_candidates(
     image: np.ndarray,
     min_area: int = 300,
     pad: int = 6,
+    min_contrast: int = 35,
 ) -> List[BoundingBox]:
     """Propose candidate object bounding boxes from foreground contours."""
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+    if min_area < 0 or pad < 0 or min_contrast < 0:
+        raise ValueError("min_area, pad, and min_contrast must be non-negative")
+    gray = to_grayscale_uint8(image)
+    h_img, w_img = gray.shape
+    if h_img < 3 or w_img < 3:
+        return []
+
     blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+    if int(blurred.max()) - int(blurred.min()) < min_contrast:
+        return []
+
     _, binary = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
 
     kernel = np.ones((3, 3), dtype=np.uint8)
@@ -60,7 +76,6 @@ def detect_candidates(
     cleaned = cv2.morphologyEx(cleaned, cv2.MORPH_CLOSE, kernel, iterations=1)
 
     contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    h_img, w_img = gray.shape
     proposals: List[BoundingBox] = []
 
     for cnt in contours:
