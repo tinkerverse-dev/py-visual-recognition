@@ -35,8 +35,17 @@ class ShapeClassifier:
             ]
         )
 
+    @staticmethod
+    def _validate_labels(labels: np.ndarray) -> np.ndarray:
+        raw = np.asarray(labels)
+        if raw.ndim != 1:
+            raise ValueError(f"Labels must be a 1D integer array, got shape {raw.shape}")
+        if raw.dtype == np.bool_ or not np.issubdtype(raw.dtype, np.integer):
+            raise ValueError("Labels must contain integer class indices")
+        return raw.astype(np.int64, copy=False)
+
     def fit(self, patches: Sequence[np.ndarray], labels: np.ndarray) -> "ShapeClassifier":
-        labels_arr = np.asarray(labels, dtype=np.int64)
+        labels_arr = self._validate_labels(labels)
         if len(patches) == 0:
             raise ValueError("Training patches must be non-empty")
         if len(patches) != len(labels_arr):
@@ -66,7 +75,7 @@ class ShapeClassifier:
     def evaluate(self, patches: Sequence[np.ndarray], labels: np.ndarray) -> float:
         if not self._fitted:
             raise RuntimeError("ShapeClassifier must be fitted before calling evaluate")
-        labels_arr = np.asarray(labels, dtype=np.int64)
+        labels_arr = self._validate_labels(labels)
         if len(patches) == 0:
             raise ValueError("Evaluation patches must be non-empty")
         if len(patches) != len(labels_arr):

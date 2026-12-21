@@ -20,6 +20,7 @@ from visual_recognition import (
     BoundingBox,
     CLASS_NAMES,
     RecognitionPipeline,
+    RecognitionResult,
     ShapeClassifier,
     compute_iou,
     detect_candidates,
@@ -256,6 +257,48 @@ class TestClassifierPipelineAndCLI(unittest.TestCase):
                 rc_bad_samples = cli_main(["--out", str(out_png), "--samples", "0"])
             self.assertEqual(rc_bad_samples, 1)
             self.assertIn("error:", err_buf2.getvalue())
+
+
+    def test_small_scene_bboxes_2d_label_rejection_and_multichannel_annotation(self) -> None:
+        # Small valid scene dimensions must scale slots cleanly with strictly positive in-bounds bboxes
+        for w, h in ((64, 64), (160, 120), (480, 320)):
+            scene, objects = generate_scene(width=w, height=h, seed=7)
+            self.assertEqual(scene.shape, (h, w, 3))
+            self.assertEqual(len(objects), 4)
+            for obj in objects:
+                x, y, bw, bh = obj.bbox
+                self.assertGreater(bw, 0)
+                self.assertGreater(bh, 0)
+                self.assertGreaterEqual(x, 0)
+                self.assertGreaterEqual(y, 0)
+                self.assertLessEqual(x + bw, w)
+                self.assertLessEqual(y + bh, h)
+
+        # 2D (N, 1) and float labels must raise ValueError cleanly in fit() and evaluate()
+        x_tr, y_tr = generate_patch_dataset(samples_per_class=6, seed=1)
+        clf = ShapeClassifier(n_components=8)
+        with self.assertRaises(ValueError):
+            clf.fit(x_tr, y_tr.reshape(-1, 1))
+        with self.assertRaises(ValueError):
+            clf.fit(x_tr, y_tr.astype(np.float32))
+        clf.fit(x_tr, y_tr)
+        with self.assertRaises(ValueError):
+            clf.evaluate(x_tr, y_tr.reshape(-1, 1))
+
+        # annotate() normalizes 1-channel and 4-channel scenes to opaque (H, W, 3) BGR and rejects NaN
+        pipe = RecognitionPipeline(clf)
+        res = [RecognitionResult(label="circle", confidence=0.95, bbox=(10, 10, 20, 20))]
+
+        ann_1ch = pipe.annotate(np.full((64, 64, 1), 24, dtype=np.uint8), res)
+        self.assertEqual(ann_1ch.shape, (64, 64, 3))
+        self.assertEqual(ann_1ch.dtype, np.uint8)
+
+        ann_4ch = pipe.annotate(np.full((64, 64, 4), 255, dtype=np.uint8), res)
+        self.assertEqual(ann_4ch.shape, (64, 64, 3))
+        self.assertEqual(tuple(int(v) for v in ann_4ch[10, 15]), (80, 220, 120))
+
+        with self.assertRaises(ValueError):
+            pipe.annotate(np.full((64, 64, 3), np.nan, dtype=np.float32), res)
 
 
 if __name__ == "__main__":

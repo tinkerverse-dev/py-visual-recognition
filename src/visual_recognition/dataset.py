@@ -95,15 +95,27 @@ def generate_scene(width: int = 480, height: int = 320, seed: int = 7) -> Tuple[
         raise ValueError(f"Scene dimensions must be at least 64x64, got {width}x{height}")
     rng = np.random.default_rng(seed)
     scene = np.full((height, width, 3), 24, dtype=np.uint8)
-    slots = [(95, 95), (240, 95), (385, 95), (160, 225), (320, 225)]
+    base_slots = [(95, 95), (240, 95), (385, 95), (160, 225), (320, 225)]
+    sx = width / 480.0
+    sy = height / 320.0
+    scale = min(sx, sy)
     objects: List[SceneObject] = []
 
-    for idx, (cx, cy) in enumerate(slots[:4]):
+    for idx, (bx, by) in enumerate(base_slots[:4]):
         label = CLASS_NAMES[idx % len(CLASS_NAMES)]
-        radius = int(rng.integers(26, 34))
+        if width == 480 and height == 320:
+            cx, cy = bx, by
+            radius = int(rng.integers(26, 34))
+            pad = 6
+        else:
+            cx = max(2, min(width - 3, int(round(bx * sx))))
+            cy = max(2, min(height - 3, int(round(by * sy))))
+            r_lo = max(3, int(round(26 * scale)))
+            r_hi = max(r_lo + 1, int(round(34 * scale)))
+            radius = int(rng.integers(r_lo, r_hi))
+            pad = max(1, int(round(6 * scale)))
         color = (225, 225, 225)
         _draw_shape(scene, label, cx, cy, radius, color)
-        pad = 6
         x0 = max(0, cx - radius - pad)
         y0 = max(0, cy - radius - pad)
         x1 = min(width, cx + radius + pad)

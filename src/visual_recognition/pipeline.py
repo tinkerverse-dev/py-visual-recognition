@@ -58,11 +58,16 @@ class RecognitionPipeline:
         return results
 
     def annotate(self, scene: np.ndarray, results: List[RecognitionResult]) -> np.ndarray:
-        gray_or_bgr = scene.copy()
-        if gray_or_bgr.ndim == 2:
-            canvas = cv2.cvtColor(to_grayscale_uint8(gray_or_bgr), cv2.COLOR_GRAY2BGR)
+        gray = to_grayscale_uint8(scene)
+        if scene.ndim == 2 or (scene.ndim == 3 and scene.shape[2] == 1):
+            canvas = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+        elif scene.ndim == 3 and scene.shape[2] == 3:
+            canvas = np.clip(scene, 0, 255).astype(np.uint8).copy()
+        elif scene.ndim == 3 and scene.shape[2] == 4:
+            bgra = np.clip(scene, 0, 255).astype(np.uint8)
+            canvas = cv2.cvtColor(bgra, cv2.COLOR_BGRA2BGR)
         else:
-            canvas = np.clip(gray_or_bgr, 0, 255).astype(np.uint8)
+            raise ValueError(f"Unsupported image shape for annotation: {scene.shape}")
         for res in results:
             x, y, w, h = res.bbox
             cv2.rectangle(canvas, (x, y), (x + w, y + h), (80, 220, 120), 2)
