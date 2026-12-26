@@ -1,5 +1,8 @@
 # py-visual-recognition
 
+[![CI](https://github.com/tinkerverse-dev/py-visual-recognition/actions/workflows/ci.yml/badge.svg)](https://github.com/tinkerverse-dev/py-visual-recognition/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A modular classical computer vision pipeline in Python 3.11 using OpenCV, NumPy, and scikit-learn to detect geometric objects in noisy scenes and classify cropped regions with Histogram of Oriented Gradients (HOG) and shape moments.
 
 All datasets and multi-object scenes are synthesized deterministically offline without downloading pretrained weights or external corpora, so training, evaluation, and annotated PNG export run reproducibly in headless CI.
